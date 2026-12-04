@@ -1,0 +1,94 @@
+/**
+ * Licensed to the Apache Software Foundation (ASF) under one
+ * or more contributor license agreements.  See the NOTICE file
+ * distributed with this work for additional information
+ * regarding copyright ownership.  The ASF licenses this file
+ * to you under the Apache License, Version 2.0 (the
+ * "License"); you may not use this file except in compliance
+ * with the License.  You may obtain a copy of the License at
+ *
+ *   http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing,
+ * software distributed under the License is distributed on an
+ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+ * KIND, either express or implied.  See the License for the
+ * specific language governing permissions and limitations
+ * under the License.
+ */
+
+import type { AssetType, LineageNode, LineageTarget } from './types';
+
+export const EXTENSION_ID = 'apache-superset.lineage';
+export const PAGE_ID = EXTENSION_ID;
+export const PAGE_ROOT = `/extensions/pages/${PAGE_ID}`;
+
+/** Where the backend's `@api` class is served, relative to the app root. */
+export const API_ROOT = '/extensions/apache-superset/lineage';
+
+const TARGET_TYPES: LineageTarget['type'][] = ['dataset', 'chart', 'dashboard'];
+
+const isTargetType = (value: string): value is LineageTarget['type'] =>
+  (TARGET_TYPES as string[]).includes(value);
+
+/** The address of the lineage page for an asset. */
+export const lineagePath = ({ type, id }: LineageTarget): string =>
+  `${PAGE_ROOT}/${type}/${encodeURIComponent(id)}`;
+
+/**
+ * Reads the asset out of the lineage page's own address, as in
+ * `/extensions/pages/apache-superset.lineage/chart/42`. Anything else is
+ * `undefined`, which the page answers with its empty state.
+ */
+export const parseLineagePath = (
+  pathname: string,
+): LineageTarget | undefined => {
+  if (!pathname.startsWith(PAGE_ROOT)) return undefined;
+  const [type, id] = pathname
+    .slice(PAGE_ROOT.length)
+    .split('/')
+    .filter(Boolean);
+  if (!type || !id || !isTargetType(type)) return undefined;
+  const decoded = decodeURIComponent(id);
+  if (type !== 'dashboard' && !/^\d+$/.test(decoded)) return undefined;
+  return { type, id: decoded };
+};
+
+/**
+ * The dashboard a dashboard page shows, from `/superset/dashboard/<id or
+ * slug>/`. The dashboard namespace does not report it, so it is read from
+ * the address.
+ */
+export const dashboardFromPath = (pathname: string): string | undefined =>
+  /^\/superset\/dashboard\/([^/]+)/.exec(pathname)?.[1];
+
+/**
+ * The saved chart Explore is showing, from `slice_id` in its query string.
+ * An unsaved chart has none, and has no lineage to show either.
+ */
+export const chartFromSearch = (search: string): string | undefined => {
+  const sliceId = new URLSearchParams(search).get('slice_id');
+  return sliceId && /^\d+$/.test(sliceId) ? sliceId : undefined;
+};
+
+/** The URL of the API endpoint for an asset, relative to the app root. */
+export const lineageApiPath = ({ type, id }: LineageTarget): string =>
+  `${API_ROOT}/${type}/${encodeURIComponent(id)}`;
+
+/** Where in Superset a node's own asset is opened, if anywhere. */
+export const assetPath = (node: LineageNode): string | undefined => {
+  if (node.restricted) return undefined;
+  const paths: Record<AssetType, string | undefined> = {
+    database: undefined,
+    dataset: `/explore/?datasource_type=table&datasource_id=${node.id}`,
+    chart: `/explore/?slice_id=${node.id}`,
+    dashboard: `/superset/dashboard/${node.id}/`,
+  };
+  return paths[node.type];
+};
+
+/** A node's own lineage, for the types lineage can be drawn around. */
+export const nodeTarget = (node: LineageNode): LineageTarget | undefined =>
+  node.type === 'database' || node.restricted
+    ? undefined
+    : { type: node.type, id: String(node.id) };
