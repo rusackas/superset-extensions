@@ -1,0 +1,48 @@
+{
+  "name": "@apache-superset/lineage",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Lineage across databases, datasets, charts and dashboards",
+  "keywords": [],
+  "license": "Apache-2.0",
+  "author": "",
+  "main": "dist/main.js",
+  "types": "dist/publicAPI.d.ts",
+  "scripts": {
+    "test": "jest",
+    "type": "tsc --noEmit",
+    "start": "webpack serve --mode development",
+    "build": "webpack --stats-error-details --mode production"
+  },
+  "dependencies": {
+    "@ant-design/icons": "^6.1.0",
+    "echarts": "^6.1.0"
+  },
+  "devDependencies": {
+    "@apache-superset/core": "file:../../../superset/superset-frontend/packages/superset-core",
+    "@types/jest": "^30.0.0",
+    "@types/react": "^18.3.0",
+    "@types/react-dom": "^18.3.0",
+    "antd": "^6.0.0",
+    "jest": "^30.0.0",
+    "ts-jest": "^29.4.0",
+    "ts-loader": "^9.5.2",
+    "typescript": "^5.8.2",
+    "webpack": "^5.98.0",
+    "webpack-cli": "^6.0.1",
+    "webpack-dev-server": "^5.2.0"
+  },
+  "peerDependencies": {
+    "@apache-superset/core": "*",
+    "antd": "^6.0.0",
+    "react": "^18.3.0",
+    "react-dom": "^18.3.0"
+  },
+  "jest": {
+    "preset": "ts-jest",
+    "roots": [
+      "<rootDir>/src"
+    ],
+    "testEnvironment": "node"
+  }
+}
