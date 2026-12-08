@@ -7,6 +7,7 @@ A collection of community extensions for [Apache Superset](https://superset.apac
 | Extension | Description |
 |-----------|-------------|
 | [sqllab_parquet](./sqllab_parquet) | Export SQL Lab query results to Apache Parquet format |
+| [lineage](./lineage) | Sankey diagram of how databases, datasets, charts and dashboards depend on one another (needs Superset `master`, see its README) |
 
 ## Installation
 
