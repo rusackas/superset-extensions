@@ -34,6 +34,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Sequence
 from typing import Any
 
+from sqlalchemy.orm import selectinload
 from superset_core.common import daos, models
 
 from .lineage import TABLE_DATASOURCE_TYPE
@@ -76,9 +77,23 @@ class DaoLineageStore:
         return _by_ids(daos.DashboardDAO, ids)
 
     def charts_of_dataset(self, dataset_id: int) -> Sequence[Any]:
-        return daos.ChartDAO.filter_by(
-            datasource_id=dataset_id, datasource_type=TABLE_DATASOURCE_TYPE
+        # The charts' dashboard ids are loaded up front, in one more query,
+        # since the builder reads them for every chart and ``dashboards`` is
+        # otherwise loaded lazily, one query per chart. Only the ids are
+        # loaded; the dashboards themselves are looked up again through the
+        # filtered ``DashboardDAO``.
+        chart = daos.ChartDAO.model_cls
+        dashboard = daos.DashboardDAO.model_cls
+        query = (
+            models.get_session()
+            .query(chart)
+            .filter(
+                chart.datasource_id == dataset_id,
+                chart.datasource_type == TABLE_DATASOURCE_TYPE,
+            )
+            .options(selectinload(chart.dashboards).load_only(dashboard.id))
         )
+        return daos.ChartDAO.query(query)
 
     def dashboard_ids_of_chart(self, chart: Any) -> list[int]:
         return [dashboard.id for dashboard in getattr(chart, "dashboards", [])]

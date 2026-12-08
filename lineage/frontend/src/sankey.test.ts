@@ -17,8 +17,14 @@
  * under the License.
  */
 
-import { countByType, toSankeyData, type Palette } from './sankey';
-import type { LineageGraph } from './types';
+import {
+  capGraph,
+  countByType,
+  tallestColumn,
+  toSankeyData,
+  type Palette,
+} from './sankey';
+import type { LineageGraph, LineageNode } from './types';
 
 const palette: Palette = {
   database: 'db',
@@ -27,6 +33,8 @@ const palette: Palette = {
   dashboard: 'da',
   muted: 'mu',
   text: 'tx',
+  surface: 'su',
+  border: 'bo',
 };
 
 const graph: LineageGraph = {
@@ -51,7 +59,7 @@ const graph: LineageGraph = {
 
 test('nodes are named by key, so equal labels stay separate', () => {
   const { nodes } = toSankeyData(graph, palette);
-  const revenue = nodes.filter(n => n.label.formatter === 'Revenue');
+  const revenue = nodes.filter(n => n.label.formatter() === 'Revenue');
   expect(revenue.map(n => n.name)).toEqual(['chart:1', 'chart:2']);
 });
 
@@ -88,4 +96,72 @@ test('countByType counts every type', () => {
     chart: 2,
     dashboard: 0,
   });
+});
+
+test('labels with braces are drawn as written, not read as a template', () => {
+  const braced: LineageGraph = {
+    root: 'chart:1',
+    nodes: [{ key: 'chart:1', type: 'chart', id: 1, label: 'Sales {b} {a|x}' }],
+    links: [],
+  };
+  const [node] = toSankeyData(braced, palette).nodes;
+  expect(typeof node.label.formatter).toBe('function');
+  expect(node.label.formatter()).toBe('Sales {b} {a|x}');
+});
+
+const chartNode = (id: number): LineageNode => ({
+  key: `chart:${id}`,
+  type: 'chart',
+  id,
+  label: `Chart ${id}`,
+});
+
+/** A dataset with `charts` charts, each on its own dashboard. */
+const wideGraph = (charts: number): LineageGraph => {
+  const ids = Array.from({ length: charts }, (_, i) => i + 1);
+  return {
+    root: 'dataset:1',
+    nodes: [
+      { key: 'database:1', type: 'database', id: 1, label: 'warehouse' },
+      { key: 'dataset:1', type: 'dataset', id: 1, label: 'orders' },
+      ...ids.map(chartNode),
+      ...ids.map((id): LineageNode => ({
+        key: `dashboard:${id}`,
+        type: 'dashboard',
+        id,
+        label: `Dashboard ${id}`,
+      })),
+    ],
+    links: [
+      { source: 'database:1', target: 'dataset:1' },
+      ...ids.map(id => ({ source: 'dataset:1', target: `chart:${id}` })),
+      ...ids.map(id => ({ source: `chart:${id}`, target: `dashboard:${id}` })),
+    ],
+  };
+};
+
+test('a graph within the cap is returned as it is', () => {
+  const small = wideGraph(3);
+  expect(capGraph(small, 150)).toEqual({ graph: small, total: 8 });
+});
+
+test('a graph over the cap keeps the nodes nearest the root', () => {
+  const { graph: capped, total } = capGraph(wideGraph(100), 50);
+  expect(total).toBe(202);
+  expect(capped.nodes).toHaveLength(50);
+  const kept = new Set(capped.nodes.map(n => n.key));
+  // The root and everything one link away come before anything further.
+  expect(kept.has('dataset:1')).toBe(true);
+  expect(kept.has('database:1')).toBe(true);
+  expect(capped.nodes.every(n => n.type !== 'dashboard')).toBe(true);
+  // Only links between kept nodes remain.
+  expect(
+    capped.links.every(l => kept.has(l.source) && kept.has(l.target)),
+  ).toBe(true);
+  expect(capped.links).toHaveLength(49);
+});
+
+test('the tallest column sizes the chart', () => {
+  expect(tallestColumn(wideGraph(7))).toBe(7);
+  expect(tallestColumn({ root: 'x', nodes: [], links: [] })).toBe(0);
 });

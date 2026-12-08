@@ -103,6 +103,9 @@ export default function LineageGraphView({
       {
         tooltip: {
           trigger: 'item',
+          backgroundColor: palette.surface,
+          borderColor: palette.border,
+          textStyle: { color: palette.text },
           formatter: (params: { dataType?: string; name?: string }) => {
             const node =
               params.dataType === 'node' && params.name

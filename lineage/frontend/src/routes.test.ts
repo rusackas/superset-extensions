@@ -60,6 +60,14 @@ test('the dashboard is read from a dashboard address', () => {
   expect(dashboardFromPath('/explore/')).toBeUndefined();
 });
 
+test('a dashboard permalink is not mistaken for the slug "p"', () => {
+  expect(dashboardFromPath('/superset/dashboard/p/AbC123xYz/')).toBeUndefined();
+  expect(dashboardFromPath('/superset/dashboard/p/AbC123xYz')).toBeUndefined();
+  // A dashboard whose slug really is "p" still resolves.
+  expect(dashboardFromPath('/superset/dashboard/p/')).toBe('p');
+  expect(dashboardFromPath('/superset/dashboard/p')).toBe('p');
+});
+
 test('the chart is read from slice_id, and only when numeric', () => {
   expect(chartFromSearch('?form_data_key=abc&slice_id=7')).toBe('7');
   expect(chartFromSearch('?form_data_key=abc')).toBeUndefined();

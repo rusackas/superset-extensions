@@ -28,7 +28,7 @@ import {
 import { fetchLineage, LineageRequestError } from './api';
 import LineageGraphView from './LineageGraph';
 import { assetPath, lineagePath, nodeTarget, parseLineagePath } from './routes';
-import { countByType, type Palette } from './sankey';
+import { capGraph, countByType, tallestColumn, type Palette } from './sankey';
 import { useLocation } from './useLocation';
 import type { AssetType, LineageGraph, LineageNode } from './types';
 
@@ -59,6 +59,8 @@ function usePalette(): Palette {
       dashboard: tokens.colorWarning,
       muted: tokens.colorTextQuaternary,
       text: tokens.colorText,
+      surface: tokens.colorBgElevated,
+      border: tokens.colorBorderSecondary,
     }),
     [tokens],
   );
@@ -101,6 +103,7 @@ export default function LineagePage() {
   const { pathname } = useLocation();
   const target = useMemo(() => parseLineagePath(pathname), [pathname]);
   const palette = usePalette();
+  const tokens = theme.useTheme();
   const targetKey = target ? `${target.type}:${target.id}` : undefined;
   const [result, setResult] = useState<Result>();
   // Anything not yet answered for the current target is still loading.
@@ -150,6 +153,9 @@ export default function LineagePage() {
     state.status === 'ready'
       ? state.graph.nodes.find(node => node.key === state.graph.root)
       : undefined;
+  // A large graph is trimmed to the nodes nearest the root; the legend and
+  // the note below still count the whole of it.
+  const capped = state.status === 'ready' ? capGraph(state.graph) : undefined;
 
   return (
     <div style={{ padding: 24 }}>
@@ -161,7 +167,7 @@ export default function LineagePage() {
         {state.status === 'error' && (
           <components.Alert type="error" message={state.message} />
         )}
-        {state.status === 'ready' && (
+        {state.status === 'ready' && capped && (
           <>
             <Legend graph={state.graph} palette={palette} />
             <Typography.Text type="secondary">
@@ -169,12 +175,24 @@ export default function LineagePage() {
                 'Click a node to see its lineage. Click the outlined node to open it.',
               )}
             </Typography.Text>
+            {capped.graph.nodes.length < capped.total && (
+              <components.Alert
+                type="info"
+                message={t(
+                  'Showing %s of %s nodes: the ones closest to the outlined node.',
+                  capped.graph.nodes.length,
+                  capped.total,
+                )}
+              />
+            )}
             <LineageGraphView
-              graph={state.graph}
+              graph={capped.graph}
               palette={palette}
+              // Sized to the tallest column, so every node keeps room for
+              // its label however many there are.
               height={Math.max(
-                360,
-                Math.min(900, state.graph.nodes.length * 36),
+                tokens.controlHeight * 10,
+                tallestColumn(capped.graph) * tokens.controlHeight,
               )}
               onNodeClick={onNodeClick}
             />
