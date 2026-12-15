@@ -219,3 +219,51 @@ export function capGraph(graph: LineageGraph, max = MAX_NODES): CappedGraph {
 export function tallestColumn(graph: LineageGraph): number {
   return Math.max(0, ...Object.values(countByType(graph)));
 }
+
+/** The widest a label may be drawn before it is cut short with an ellipsis. */
+export const MAX_LABEL_WIDTH = 320;
+
+/**
+ * How much room to leave right of the graph for the labels of its last
+ * column, which are drawn outside it: enough for the longest of them, up to
+ * `MAX_LABEL_WIDTH`. Longer labels are truncated with an ellipsis rather
+ * than cut off at the edge of the canvas; the tooltip has them in full.
+ */
+export function labelRoom(
+  graph: LineageGraph,
+  measure: (label: string) => number,
+  max = MAX_LABEL_WIDTH,
+): number {
+  const last = Math.max(-1, ...graph.nodes.map(node => DEPTH[node.type]));
+  const widths = graph.nodes
+    .filter(node => DEPTH[node.type] === last)
+    .map(node => measure(node.label));
+  return Math.ceil(Math.min(max, Math.max(0, ...widths)));
+}
+
+/**
+ * Where to scroll a box `viewport` tall so a node `top` from the top of the
+ * graph and `height` tall is in view: centred when it fits, its top edge at
+ * the top when it does not.
+ */
+export function scrollToShow(
+  top: number,
+  height: number,
+  viewport: number,
+): number {
+  if (height >= viewport) return Math.max(0, top);
+  return Math.max(0, Math.round(top + height / 2 - viewport / 2));
+}
+
+/**
+ * Whether a dataset or dashboard has no charts, so its lineage is only the
+ * upstream database (or nothing), and the page should say so rather than
+ * draw a single band across the whole graph.
+ */
+export function hasNoCharts(graph: LineageGraph): boolean {
+  const root = graph.nodes.find(node => node.key === graph.root);
+  return (
+    (root?.type === 'dataset' || root?.type === 'dashboard') &&
+    !graph.nodes.some(node => node.type === 'chart')
+  );
+}

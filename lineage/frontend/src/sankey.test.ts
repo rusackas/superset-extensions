@@ -20,6 +20,9 @@
 import {
   capGraph,
   countByType,
+  hasNoCharts,
+  labelRoom,
+  scrollToShow,
   tallestColumn,
   toSankeyData,
   type Palette,
@@ -212,4 +215,51 @@ test('a dataset with many charts keeps its few dashboards and their charts', () 
 test('the tallest column sizes the chart', () => {
   expect(tallestColumn(wideGraph(7))).toBe(7);
   expect(tallestColumn({ root: 'x', nodes: [], links: [] })).toBe(0);
+});
+
+test('the labels of the last column get room for the longest of them', () => {
+  const measure = (label: string) => label.length * 7;
+  // The dashboards are the last column; the dataset's long name does not
+  // count, since its label is drawn inside the graph.
+  expect(labelRoom(wideGraph(2), measure)).toBe('Dashboard 1'.length * 7);
+  const long: LineageGraph = {
+    root: 'chart:1',
+    nodes: [{ ...chartNode(1), label: 'x'.repeat(200) }],
+    links: [],
+  };
+  expect(labelRoom(long, measure)).toBe(320);
+  expect(labelRoom({ root: 'x', nodes: [], links: [] }, measure)).toBe(0);
+});
+
+test('the focus node is scrolled into the middle of the view', () => {
+  // A node half way down a tall graph is centred.
+  expect(scrollToShow(2000, 40, 600)).toBe(1720);
+  // One near the top needs no scrolling.
+  expect(scrollToShow(100, 40, 600)).toBe(0);
+  // One taller than the view shows its top edge.
+  expect(scrollToShow(500, 900, 600)).toBe(500);
+});
+
+test('a dataset or dashboard without charts is reported as such', () => {
+  const lonely: LineageGraph = {
+    root: 'dataset:1',
+    nodes: [
+      { key: 'database:1', type: 'database', id: 1, label: 'warehouse' },
+      { key: 'dataset:1', type: 'dataset', id: 1, label: 'orders' },
+    ],
+    links: [{ source: 'database:1', target: 'dataset:1' }],
+  };
+  expect(hasNoCharts(lonely)).toBe(true);
+  expect(
+    hasNoCharts({
+      root: 'dashboard:1',
+      nodes: [{ key: 'dashboard:1', type: 'dashboard', id: 1, label: 'D' }],
+      links: [],
+    }),
+  ).toBe(true);
+  expect(hasNoCharts(wideGraph(1))).toBe(false);
+  // A chart always has itself.
+  expect(
+    hasNoCharts({ root: 'chart:1', nodes: [chartNode(1)], links: [] }),
+  ).toBe(false);
 });

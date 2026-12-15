@@ -28,7 +28,13 @@ import {
 import { fetchLineage, LineageRequestError } from './api';
 import LineageGraphView from './LineageGraph';
 import { assetPath, lineagePath, nodeTarget, parseLineagePath } from './routes';
-import { capGraph, countByType, tallestColumn, type Palette } from './sankey';
+import {
+  capGraph,
+  countByType,
+  hasNoCharts,
+  tallestColumn,
+  type Palette,
+} from './sankey';
 import { useLocation } from './useLocation';
 import type { AssetType, LineageGraph, LineageNode } from './types';
 
@@ -211,15 +217,33 @@ export default function LineagePage() {
                 )}
               />
             )}
+            {hasNoCharts(state.graph) && (
+              <Empty
+                image={Empty.PRESENTED_IMAGE_SIMPLE}
+                description={
+                  root?.type === 'dashboard'
+                    ? t('This dashboard has no charts yet.')
+                    : t('No charts use this dataset yet.')
+                }
+              />
+            )}
             <LineageGraphView
               graph={capped.graph}
               palette={palette}
               // Sized to the tallest column, so every node keeps room for
-              // its label however many there are.
-              height={Math.max(
-                tokens.controlHeight * 10,
-                tallestColumn(capped.graph) * tokens.controlHeight,
-              )}
+              // its label however many there are. Without charts there is
+              // only the upstream chain, which needs little room.
+              height={
+                hasNoCharts(state.graph)
+                  ? tokens.controlHeight * 3
+                  : Math.max(
+                      tokens.controlHeight * 10,
+                      tallestColumn(capped.graph) * tokens.controlHeight,
+                    )
+              }
+              // A taller graph scrolls inside the page rather than pushing
+              // the outlined node a few screens down.
+              maxHeight={`max(${tokens.controlHeight * 10}px, 75vh)`}
               onNodeClick={onNodeClick}
             />
           </>

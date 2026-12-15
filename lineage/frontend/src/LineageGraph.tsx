@@ -23,7 +23,12 @@ import { SankeyChart } from 'echarts/charts';
 import { TooltipComponent } from 'echarts/components';
 import { CanvasRenderer } from 'echarts/renderers';
 import { translation } from '@apache-superset/core';
-import { toSankeyData, type Palette } from './sankey';
+import {
+  labelRoom,
+  scrollToShow,
+  toSankeyData,
+  type Palette,
+} from './sankey';
 import type { LineageGraph, LineageNode } from './types';
 
 registerEcharts([SankeyChart, TooltipComponent, CanvasRenderer]);
@@ -60,10 +65,65 @@ export function describeNode(node: LineageNode): string {
   ].join('<br/>');
 }
 
+/** The graph's margins inside its canvas. */
+const MARGIN = { left: 24, top: 16, bottom: 16 };
+/** Between a node and its label. */
+const LABEL_GAP = 8;
+const FONT_SIZE = 12;
+
+let measureContext: CanvasRenderingContext2D | null | undefined;
+
+/** The drawn width of a label, near enough to size the margin by. */
+function measureLabel(label: string): number {
+  if (measureContext === undefined) {
+    measureContext = document.createElement('canvas').getContext('2d');
+    if (measureContext) measureContext.font = `${FONT_SIZE}px sans-serif`;
+  }
+  return measureContext
+    ? measureContext.measureText(label).width
+    : label.length * FONT_SIZE * 0.6;
+}
+
+/**
+ * The laid-out position of a series' node, from ECharts' model. That is not
+ * part of its typed API, so anything unexpected answers `undefined`.
+ */
+function nodeLayout(
+  instance: ECharts,
+  index: number,
+): { y: number; dy: number } | undefined {
+  try {
+    const layout = (
+      instance as unknown as {
+        getModel(): {
+          getSeriesByIndex(i: number): {
+            getData(): { getItemLayout(i: number): unknown };
+          };
+        };
+      }
+    )
+      .getModel()
+      .getSeriesByIndex(0)
+      .getData()
+      .getItemLayout(index) as { y?: unknown; dy?: unknown } | undefined;
+    return typeof layout?.y === 'number' && typeof layout.dy === 'number'
+      ? { y: layout.y, dy: layout.dy }
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export interface LineageGraphViewProps {
   graph: LineageGraph;
   palette: Palette;
+  /** The height of the whole graph. */
   height: number;
+  /**
+   * The most the graph takes up on the page, as a CSS length. A taller graph
+   * scrolls inside it, starting with the outlined node in view.
+   */
+  maxHeight: string;
   onNodeClick: (node: LineageNode) => void;
 }
 
@@ -72,8 +132,10 @@ export default function LineageGraphView({
   graph,
   palette,
   height,
+  maxHeight,
   onNodeClick,
 }: LineageGraphViewProps) {
+  const scroller = useRef<HTMLDivElement>(null);
   const container = useRef<HTMLDivElement>(null);
   const chart = useRef<ECharts>();
   const clickHandler = useRef(onNodeClick);
@@ -99,6 +161,7 @@ export default function LineageGraphView({
     if (!instance) return;
     const byKey = new Map(graph.nodes.map(node => [node.key, node]));
     const { nodes, links } = toSankeyData(graph, palette);
+    const room = labelRoom(graph, measureLabel);
     instance.setOption(
       {
         tooltip: {
@@ -122,17 +185,35 @@ export default function LineageGraphView({
             nodeAlign: 'justify',
             layoutIterations: 32,
             emphasis: { focus: 'adjacency' },
-            label: { color: palette.text },
+            label: {
+              color: palette.text,
+              fontSize: FONT_SIZE,
+              distance: LABEL_GAP,
+              width: room,
+              overflow: 'truncate',
+            },
             lineStyle: { color: 'gradient', opacity: 0.3 },
-            left: 24,
-            right: 160,
-            top: 16,
-            bottom: 16,
+            ...MARGIN,
+            right: room + LABEL_GAP * 2,
           },
         ],
       },
       { notMerge: true },
     );
+    // Start a tall graph with the outlined node in view, rather than at the
+    // top of whichever column happens to be longest.
+    const box = scroller.current;
+    const root = nodeLayout(
+      instance,
+      nodes.findIndex(node => node.name === graph.root),
+    );
+    if (box && root) {
+      box.scrollTop = scrollToShow(
+        MARGIN.top + root.y,
+        root.dy,
+        box.clientHeight,
+      );
+    }
     instance.off('click');
     instance.on('click', params => {
       if (params.dataType !== 'node') return;
@@ -141,5 +222,9 @@ export default function LineageGraphView({
     });
   }, [graph, palette]);
 
-  return <div ref={container} style={{ width: '100%', height }} />;
+  return (
+    <div ref={scroller} style={{ maxHeight, overflowY: 'auto' }}>
+      <div ref={container} style={{ width: '100%', height }} />
+    </div>
+  );
 }
