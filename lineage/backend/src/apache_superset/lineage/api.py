@@ -55,11 +55,20 @@ class LineageRestApi(RestApi):
             return self.response_404()
         return self.response(200, result=graph.to_dict())
 
-    @expose("/dataset/<int:pk>", methods=("GET",))
+    def _lineage_by_pk(
+        self, pk: str, build: Callable[[LineageBuilder, int], LineageGraph]
+    ) -> Response:
+        # The route takes any string, not ``<int:pk>``, so an id that is not
+        # a number gets this API's JSON 404 rather than the app's HTML one.
+        if not pk.isdecimal():
+            return self.response_404()
+        return self._lineage(lambda builder: build(builder, int(pk)))
+
+    @expose("/dataset/<pk>", methods=("GET",))
     @protect()
     @safe
     @permission_name("read")
-    def dataset(self, pk: int) -> Response:
+    def dataset(self, pk: str) -> Response:
         """Lineage of a dataset: its database, charts and their dashboards.
         ---
         get:
@@ -77,13 +86,13 @@ class LineageRestApi(RestApi):
             404:
               $ref: '#/components/responses/404'
         """
-        return self._lineage(lambda builder: builder.for_dataset(pk))
+        return self._lineage_by_pk(pk, lambda builder, pk: builder.for_dataset(pk))
 
-    @expose("/chart/<int:pk>", methods=("GET",))
+    @expose("/chart/<pk>", methods=("GET",))
     @protect()
     @safe
     @permission_name("read")
-    def chart(self, pk: int) -> Response:
+    def chart(self, pk: str) -> Response:
         """Lineage of a chart: its dataset and database, and its dashboards.
         ---
         get:
@@ -101,7 +110,7 @@ class LineageRestApi(RestApi):
             404:
               $ref: '#/components/responses/404'
         """
-        return self._lineage(lambda builder: builder.for_chart(pk))
+        return self._lineage_by_pk(pk, lambda builder, pk: builder.for_chart(pk))
 
     @expose("/dashboard/<id_or_slug>", methods=("GET",))
     @protect()
