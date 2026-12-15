@@ -49,8 +49,30 @@ export interface SankeyNodeDatum {
    * A function rather than a string: ECharts reads `{...}` in a string
    * formatter as a template, so a label containing braces would be mangled.
    */
-  label: { formatter: () => string; fontWeight?: 'bold' };
+  label: {
+    formatter: () => string;
+    fontWeight?: 'bold';
+    /** Set on a tall node of a stacked graph, to draw its label at its top. */
+    position?: [string, number];
+    offset?: [number, number];
+    verticalAlign?: 'top';
+    /** The widest the label is drawn before it is truncated. */
+    width?: number;
+  };
 }
+
+export interface SankeyOptions {
+  /**
+   * Lay a tall graph out top down instead of balancing it: every column
+   * starts at the top, nodes with more links come first in their column, and
+   * a node with several links has its label at its top rather than half way
+   * down. The root, and what it hangs off, are then on the first screen.
+   */
+  stacked?: boolean;
+}
+
+/** A node with this many links in a stacked graph has its label at its top. */
+export const TOP_LABEL_LINKS = 3;
 
 export interface SankeyLinkDatum {
   source: string;
@@ -75,16 +97,34 @@ export interface SankeyData {
 export function toSankeyData(
   graph: LineageGraph,
   palette: Palette,
+  { stacked = false }: SankeyOptions = {},
 ): SankeyData {
-  const linked = new Set(graph.links.flatMap(l => [l.source, l.target]));
+  const degree = new Map<string, number>();
+  graph.links.forEach(({ source, target }) => {
+    degree.set(source, (degree.get(source) ?? 0) + 1);
+    degree.set(target, (degree.get(target) ?? 0) + 1);
+  });
+  const linked = new Set(degree.keys());
+  const ordered = stacked
+    ? graph.nodes
+        .map((node, index) => ({ node, index }))
+        .sort(
+          (a, b) =>
+            (degree.get(b.node.key) ?? 0) - (degree.get(a.node.key) ?? 0) ||
+            a.index - b.index,
+        )
+        .map(({ node }) => node)
+    : graph.nodes;
   const usedDepths = [...new Set(graph.nodes.map(n => DEPTH[n.type]))].sort(
     (a, b) => a - b,
   );
   // ECharts lays out by depth index, so close the gaps a missing type leaves.
   const depthOf = (node: LineageNode) => usedDepths.indexOf(DEPTH[node.type]);
 
-  const nodes = graph.nodes.map((node): SankeyNodeDatum => {
+  const nodes = ordered.map((node): SankeyNodeDatum => {
     const isRoot = node.key === graph.root;
+    const topLabel =
+      stacked && (degree.get(node.key) ?? 0) >= TOP_LABEL_LINKS;
     return {
       name: node.key,
       depth: depthOf(node),
@@ -97,6 +137,13 @@ export function toSankeyData(
       label: {
         formatter: () => node.label,
         ...(isRoot ? { fontWeight: 'bold' as const } : {}),
+        ...(topLabel
+          ? {
+              position: ['100%', 0] as [string, number],
+              offset: [8, 0] as [number, number],
+              verticalAlign: 'top' as const,
+            }
+          : {}),
       },
     };
   });

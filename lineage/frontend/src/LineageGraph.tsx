@@ -25,7 +25,9 @@ import { CanvasRenderer } from 'echarts/renderers';
 import { translation } from '@apache-superset/core';
 import {
   labelRoom,
+  MAX_LABEL_WIDTH,
   scrollToShow,
+  tallestColumn,
   toSankeyData,
   type Palette,
 } from './sankey';
@@ -70,6 +72,8 @@ const MARGIN = { left: 24, top: 16, bottom: 16 };
 /** Between a node and its label. */
 const LABEL_GAP = 8;
 const FONT_SIZE = 12;
+/** The most nodes in a column a graph is balanced with, rather than stacked. */
+const STACK_ABOVE = 12;
 
 let measureContext: CanvasRenderingContext2D | null | undefined;
 
@@ -79,9 +83,11 @@ function measureLabel(label: string): number {
     measureContext = document.createElement('canvas').getContext('2d');
     if (measureContext) measureContext.font = `${FONT_SIZE}px sans-serif`;
   }
+  // With some slack, since the canvas's sans-serif is not quite the
+  // theme's font.
   return measureContext
-    ? measureContext.measureText(label).width
-    : label.length * FONT_SIZE * 0.6;
+    ? measureContext.measureText(label).width * 1.15
+    : label.length * FONT_SIZE * 0.65;
 }
 
 /**
@@ -160,8 +166,19 @@ export default function LineageGraphView({
     const instance = chart.current;
     if (!instance) return;
     const byKey = new Map(graph.nodes.map(node => [node.key, node]));
-    const { nodes, links } = toSankeyData(graph, palette);
+    // A graph too tall to balance on one screen is stacked top down, so its
+    // root and upstream nodes start at the top instead of half way down.
+    const stacked = tallestColumn(graph) > STACK_ABOVE;
+    const sankey = toSankeyData(graph, palette, { stacked });
     const room = labelRoom(graph, measureLabel);
+    // Only the last column's labels sit in the right margin, so only they
+    // are held to its width; the others have the room between columns.
+    const nodes = sankey.nodes.map(node =>
+      node.depth === sankey.depths - 1
+        ? { ...node, label: { ...node.label, width: room } }
+        : node,
+    );
+    const { links } = sankey;
     instance.setOption(
       {
         tooltip: {
@@ -183,13 +200,13 @@ export default function LineageGraphView({
             data: nodes,
             links,
             nodeAlign: 'justify',
-            layoutIterations: 32,
+            layoutIterations: stacked ? 0 : 32,
             emphasis: { focus: 'adjacency' },
             label: {
               color: palette.text,
               fontSize: FONT_SIZE,
               distance: LABEL_GAP,
-              width: room,
+              width: MAX_LABEL_WIDTH,
               overflow: 'truncate',
             },
             lineStyle: { color: 'gradient', opacity: 0.3 },

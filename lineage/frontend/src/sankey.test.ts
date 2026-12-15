@@ -92,6 +92,40 @@ test('only unlinked nodes get a value of their own', () => {
   expect(links.every(l => l.value === 1)).toBe(true);
 });
 
+test('a stacked graph puts better-linked nodes first and labels tall ones at the top', () => {
+  const hub: LineageGraph = {
+    root: 'dataset:1',
+    nodes: [
+      { key: 'dataset:1', type: 'dataset', id: 1, label: 'orders' },
+      chartNode(1),
+      chartNode(2),
+      chartNode(3),
+      { key: 'dashboard:1', type: 'dashboard', id: 1, label: 'Sales' },
+    ],
+    links: [
+      { source: 'dataset:1', target: 'chart:1' },
+      { source: 'dataset:1', target: 'chart:2' },
+      { source: 'dataset:1', target: 'chart:3' },
+      { source: 'chart:3', target: 'dashboard:1' },
+    ],
+  };
+
+  const stacked = toSankeyData(hub, palette, { stacked: true }).nodes;
+  const charts = stacked.filter(n => n.name.startsWith('chart:'));
+  // The chart on a dashboard comes first; the rest keep their order.
+  expect(charts.map(n => n.name)).toEqual(['chart:3', 'chart:1', 'chart:2']);
+  const root = stacked.find(n => n.name === 'dataset:1');
+  expect(root?.label.verticalAlign).toBe('top');
+  expect(stacked.find(n => n.name === 'chart:1')?.label.verticalAlign).toBe(
+    undefined,
+  );
+
+  // Not stacked, the graph's order and centred labels are kept.
+  const balanced = toSankeyData(hub, palette).nodes;
+  expect(balanced.map(n => n.name)).toEqual(hub.nodes.map(n => n.key));
+  expect(balanced.every(n => n.label.verticalAlign === undefined)).toBe(true);
+});
+
 test('countByType counts every type', () => {
   expect(countByType(graph)).toEqual({
     database: 0,
