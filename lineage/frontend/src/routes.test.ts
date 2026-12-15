@@ -75,6 +75,11 @@ test('a dashboard permalink is not mistaken for the slug "p"', () => {
   expect(dashboardFromPath('/superset/dashboard/p')).toBe('p');
   expect(dashboardFromPath('/dashboard/p/AbC123xYz/')).toBeUndefined();
   expect(dashboardFromPath('/dashboard/p/')).toBe('p');
+  // Master then redirects a permalink to the dashboard's uuid, which the
+  // backend resolves.
+  expect(
+    dashboardFromPath('/dashboard/02543e07-662c-46be-bb04-fe5afbe1a86c/'),
+  ).toBe('02543e07-662c-46be-bb04-fe5afbe1a86c');
 });
 
 test('the chart is read from slice_id, and only when numeric', () => {

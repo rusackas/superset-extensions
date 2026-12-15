@@ -39,6 +39,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
 from typing import Any
+from uuid import UUID
 
 from sqlalchemy.orm import selectinload
 from superset_core.common import daos, models
@@ -53,6 +54,14 @@ def _by_ids(dao: Any, ids: Iterable[int]) -> list[Any]:
     model = dao.model_cls
     query = models.get_session().query(model).filter(model.id.in_(ids))
     return list(dao.query(query))
+
+
+def _is_uuid(value: str) -> bool:
+    try:
+        UUID(value)
+    except ValueError:
+        return False
+    return True
 
 
 def _find_by_id(dao: Any, pk: int) -> Any:
@@ -74,6 +83,9 @@ class DaoLineageStore:
     def get_dashboard(self, id_or_slug: str) -> Any:
         if id_or_slug.isdigit():
             return _find_by_id(daos.DashboardDAO, int(id_or_slug))
+        if _is_uuid(id_or_slug):
+            # Opening a permalink lands on ``/dashboard/<uuid>/``.
+            return daos.DashboardDAO.find_by_id(id_or_slug, id_column="uuid")
         return daos.DashboardDAO.find_one_or_none(slug=id_or_slug)
 
     def databases_by_ids(self, ids: Iterable[int]) -> Sequence[Any]:

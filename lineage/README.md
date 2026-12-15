@@ -35,7 +35,7 @@ uses only the extension contribution points and the DAOs that
 | --- | --- |
 | `GET dataset/<id>` | database → dataset → charts → dashboards |
 | `GET chart/<id>` | database → dataset → chart → dashboards |
-| `GET dashboard/<id or slug>` | databases → datasets → charts → dashboard |
+| `GET dashboard/<id, slug or uuid>` | databases → datasets → charts → dashboard |
 
 Each one returns `{"result": {"root", "nodes", "links"}}`. A node is keyed
 `"<type>:<id>"`, so two assets with the same name are always two nodes.
@@ -148,8 +148,9 @@ cd frontend && npm test && npm run type
   pull request added there is replaced by the list-row action.
 - The dashboard's `...` menu and Explore do not tell an extension which asset
   they show, so those entries read it from the address
-  (`/superset/dashboard/<id or slug>/` and `?slice_id=`). An unsaved chart has
-  no `slice_id` and gets no button.
+  (`/dashboard/<id, slug or uuid>/`, with or without the older `/superset`
+  prefix, and `?slice_id=`). An unsaved chart has no `slice_id` and gets no
+  button.
 - The relationships between charts and dashboards are not part of the public
   models. They are read from the host models' `slices` and `dashboards`
   attributes, and every id read that way is looked up again through a

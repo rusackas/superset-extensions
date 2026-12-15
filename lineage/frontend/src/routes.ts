@@ -63,6 +63,8 @@ export const parseLineagePath = (
  * dashboard, and the extension API offers no way to resolve it, so it
  * answers `undefined` instead of passing `p` along as a slug. So does
  * `/dashboard/list/`, which is the list of dashboards, not one of them.
+ * (Master redirects a permalink on to `/dashboard/<uuid>/`, and the backend
+ * takes a uuid as well as an id or slug.)
  */
 export const dashboardFromPath = (pathname: string): string | undefined => {
   const match = /^(?:\/superset)?\/dashboard\/([^/]+)(?:\/([^/]+))?/.exec(

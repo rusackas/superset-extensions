@@ -41,6 +41,12 @@ def test_get_dashboard_by_id_or_slug(monkeypatch: pytest.MonkeyPatch) -> None:
     DaoLineageStore().get_dashboard("sales")
     dao.find_one_or_none.assert_called_once_with(slug="sales")
 
+    dao.reset_mock()
+    uuid = "02543e07-662c-46be-bb04-fe5afbe1a86c"
+    DaoLineageStore().get_dashboard(uuid)
+    dao.find_by_id.assert_called_once_with(uuid, id_column="uuid")
+    dao.find_one_or_none.assert_not_called()
+
 
 @pytest.mark.parametrize(
     ("method", "attr"),
