@@ -31,19 +31,35 @@ from sqlalchemy.orm import Session, declarative_base, relationship
 from superset_core.common import daos, models
 
 
-@pytest.mark.parametrize(
-    ("id_or_slug", "expected"),
-    [("42", {"id": 42}), ("sales", {"slug": "sales"})],
-)
-def test_get_dashboard_by_id_or_slug(
-    monkeypatch: pytest.MonkeyPatch, id_or_slug: str, expected: dict[str, Any]
-) -> None:
+def test_get_dashboard_by_id_or_slug(monkeypatch: pytest.MonkeyPatch) -> None:
     dao = MagicMock()
     monkeypatch.setattr(daos, "DashboardDAO", dao)
 
-    DaoLineageStore().get_dashboard(id_or_slug)
+    DaoLineageStore().get_dashboard("42")
+    dao.find_by_id.assert_called_once_with(42)
 
-    dao.find_one_or_none.assert_called_once_with(**expected)
+    DaoLineageStore().get_dashboard("sales")
+    dao.find_one_or_none.assert_called_once_with(slug="sales")
+
+
+@pytest.mark.parametrize(
+    ("method", "attr"),
+    [
+        ("get_database", "DatabaseDAO"),
+        ("get_dataset", "DatasetDAO"),
+        ("get_chart", "ChartDAO"),
+    ],
+)
+def test_single_lookups_use_find_by_id(
+    monkeypatch: pytest.MonkeyPatch, method: str, attr: str
+) -> None:
+    dao = MagicMock()
+    monkeypatch.setattr(daos, attr, dao)
+
+    getattr(DaoLineageStore(), method)(7)
+
+    dao.find_by_id.assert_called_once_with(7)
+    dao.find_one_or_none.assert_not_called()
 
 
 def test_batch_lookup_of_nothing_does_not_query(
@@ -122,6 +138,23 @@ class FilteredDAO:
             .one_or_none()
         )
 
+    def find_by_id(self, pk: int) -> Any:
+        return (
+            self._filter(self.session.query(self.model_cls))
+            .filter(self.model_cls.id == pk)
+            .one_or_none()
+        )
+
+
+class JoiningDAO(FilteredDAO):
+    """
+    Stands in for the host's ``DatasetDAO`` for a user who is not an admin,
+    whose base filter (``DatasourceFilter``) joins the database table.
+    """
+
+    def _filter(self, query: Any) -> Any:
+        return query.join(FakeDatabase, FakeDatabase.id == FakeDataset.database_id)
+
 
 @pytest.fixture
 def session(monkeypatch: pytest.MonkeyPatch) -> Iterator[Session]:
@@ -182,6 +215,28 @@ def test_dataset_lineage_queries_do_not_grow_with_its_charts(
     assert "dashboard:1" not in keys
     assert {"dashboard:2", "dashboard:3", "chart:1", "chart:3"} <= keys
     assert len([k for k in keys if k.startswith("chart:")]) == charts - 1
+
+
+def test_dataset_lookup_is_not_misled_by_a_joining_base_filter(
+    session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    session.add_all(
+        [
+            FakeDatabase(id=1, database_name="examples"),
+            FakeDataset(id=17, table_name="birth_names", database_id=1),
+        ]
+    )
+    session.commit()
+    dao = JoiningDAO(FakeDataset, session, set())
+    monkeypatch.setattr(daos, "DatasetDAO", dao)
+
+    # ``filter_by(id=...)`` after the join filters on the database's id, so
+    # asking for dataset 1 finds dataset 17, and dataset 17 is not found.
+    assert dao.find_one_or_none(id=1).id == 17
+    assert dao.find_one_or_none(id=17) is None
+    # The store asks for the dataset's own id.
+    assert DaoLineageStore().get_dataset(17).id == 17
+    assert DaoLineageStore().get_dataset(1) is None
 
 
 def test_relationship_ids() -> None:

@@ -27,6 +27,12 @@ The relationships between charts and dashboards are not part of the public
 models, so they are read from the host model attributes (``slices`` and
 ``dashboards``) at runtime. The ids read that way are only ever used to look
 objects up again through a filtered DAO.
+
+Single objects are looked up with ``find_by_id``, which filters on the
+model's own id column. ``find_one_or_none(id=...)`` does not: it applies
+``filter_by`` after the base filter, and when that filter joins another
+table (``DatasourceFilter`` joins the database for a user who is not an
+admin), ``id`` is read as that table's column, which finds the wrong row.
 """
 
 from __future__ import annotations
@@ -49,19 +55,25 @@ def _by_ids(dao: Any, ids: Iterable[int]) -> list[Any]:
     return list(dao.query(query))
 
 
+def _find_by_id(dao: Any, pk: int) -> Any:
+    return dao.find_by_id(pk)
+
+
 class DaoLineageStore:
+    # ``find_by_id`` is on every host DAO, though not yet declared by the
+    # abstract ones in ``superset_core``, hence the ``_find_by_id`` helper.
     def get_database(self, pk: int) -> Any:
-        return daos.DatabaseDAO.find_one_or_none(id=pk)
+        return _find_by_id(daos.DatabaseDAO, pk)
 
     def get_dataset(self, pk: int) -> Any:
-        return daos.DatasetDAO.find_one_or_none(id=pk)
+        return _find_by_id(daos.DatasetDAO, pk)
 
     def get_chart(self, pk: int) -> Any:
-        return daos.ChartDAO.find_one_or_none(id=pk)
+        return _find_by_id(daos.ChartDAO, pk)
 
     def get_dashboard(self, id_or_slug: str) -> Any:
         if id_or_slug.isdigit():
-            return daos.DashboardDAO.find_one_or_none(id=int(id_or_slug))
+            return _find_by_id(daos.DashboardDAO, int(id_or_slug))
         return daos.DashboardDAO.find_one_or_none(slug=id_or_slug)
 
     def databases_by_ids(self, ids: Iterable[int]) -> Sequence[Any]:
