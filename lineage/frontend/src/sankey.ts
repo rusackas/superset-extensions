@@ -123,18 +123,25 @@ export interface CappedGraph {
   graph: LineageGraph;
   /** How many nodes the full graph has. */
   total: number;
+  /** How many nodes of each type the trimmed graph leaves out. */
+  dropped: Record<AssetType, number>;
 }
 
 /**
- * Trims a graph to at most `max` nodes, keeping those nearest the root.
+ * Trims a graph to at most `max` nodes, sharing the room out between its
+ * columns so that no column is dropped to make room for another.
  *
- * Nodes are taken breadth first from the root, following links either way,
- * so what is kept stays connected to it; any node the walk does not reach is
- * taken last, in the graph's own order. Only links between kept nodes stay.
+ * The smallest columns are filled first and the rest of the room is split
+ * evenly, so a dataset's few dashboards are always kept while its hundreds
+ * of charts are trimmed. Within a column, the root comes first, then nodes
+ * nearer the root, then nodes with more links (a chart on a dashboard before
+ * one on none), then the graph's own order. Only links between kept nodes
+ * stay.
  */
 export function capGraph(graph: LineageGraph, max = MAX_NODES): CappedGraph {
   const total = graph.nodes.length;
-  if (total <= max) return { graph, total };
+  const dropped = countByType({ root: graph.root, nodes: [], links: [] });
+  if (total <= max) return { graph, total, dropped };
 
   const neighbours = new Map<string, string[]>();
   const connect = (from: string, to: string) => {
@@ -147,20 +154,53 @@ export function capGraph(graph: LineageGraph, max = MAX_NODES): CappedGraph {
     connect(target, source);
   });
 
-  const kept = new Set<string>();
+  // Breadth first from the root, following links either way.
+  const distance = new Map<string, number>([[graph.root, 0]]);
   const queue = [graph.root];
-  for (let i = 0; i < queue.length && kept.size < max; i += 1) {
+  for (let i = 0; i < queue.length; i += 1) {
     const key = queue[i];
-    if (!kept.has(key)) {
-      kept.add(key);
-      (neighbours.get(key) ?? []).forEach(next => {
-        if (!kept.has(next)) queue.push(next);
-      });
-    }
+    (neighbours.get(key) ?? []).forEach(next => {
+      if (!distance.has(next)) {
+        distance.set(next, (distance.get(key) ?? 0) + 1);
+        queue.push(next);
+      }
+    });
   }
+
+  const order = new Map(graph.nodes.map((node, index) => [node.key, index]));
+  const rank = (node: LineageNode) => [
+    node.key === graph.root ? 0 : 1,
+    distance.get(node.key) ?? Number.MAX_SAFE_INTEGER,
+    -(neighbours.get(node.key)?.length ?? 0),
+    order.get(node.key) ?? 0,
+  ];
+  const before = (a: LineageNode, b: LineageNode) => {
+    const [ra, rb] = [rank(a), rank(b)];
+    const i = ra.findIndex((value, index) => value !== rb[index]);
+    return i < 0 ? 0 : ra[i] - rb[i];
+  };
+
+  const columns = new Map<AssetType, LineageNode[]>();
   graph.nodes.forEach(node => {
-    if (kept.size < max) kept.add(node.key);
+    const column = columns.get(node.type);
+    if (column) column.push(node);
+    else columns.set(node.type, [node]);
   });
+
+  const kept = new Set<string>();
+  let room = max;
+  [...columns.entries()]
+    .sort(([, a], [, b]) => a.length - b.length)
+    .forEach(([type, nodes], index, all) => {
+      const share = Math.floor(room / (all.length - index));
+      const take = Math.min(nodes.length, share);
+      [...nodes]
+        .sort(before)
+        .slice(0, take)
+        .forEach(node => kept.add(node.key));
+      dropped[type] = nodes.length - take;
+      room -= take;
+    });
 
   return {
     graph: {
@@ -171,6 +211,7 @@ export function capGraph(graph: LineageGraph, max = MAX_NODES): CappedGraph {
       ),
     },
     total,
+    dropped,
   };
 }
 

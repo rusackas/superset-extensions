@@ -142,23 +142,71 @@ const wideGraph = (charts: number): LineageGraph => {
 
 test('a graph within the cap is returned as it is', () => {
   const small = wideGraph(3);
-  expect(capGraph(small, 150)).toEqual({ graph: small, total: 8 });
+  expect(capGraph(small, 150)).toEqual({
+    graph: small,
+    total: 8,
+    dropped: { database: 0, dataset: 0, chart: 0, dashboard: 0 },
+  });
 });
 
-test('a graph over the cap keeps the nodes nearest the root', () => {
-  const { graph: capped, total } = capGraph(wideGraph(100), 50);
+test('a graph over the cap shares the room out between its columns', () => {
+  const { graph: capped, total, dropped } = capGraph(wideGraph(100), 50);
   expect(total).toBe(202);
   expect(capped.nodes).toHaveLength(50);
   const kept = new Set(capped.nodes.map(n => n.key));
-  // The root and everything one link away come before anything further.
   expect(kept.has('dataset:1')).toBe(true);
   expect(kept.has('database:1')).toBe(true);
-  expect(capped.nodes.every(n => n.type !== 'dashboard')).toBe(true);
+  // The two large columns split what is left, rather than the charts
+  // crowding out every dashboard.
+  expect(countByType(capped)).toEqual({
+    database: 1,
+    dataset: 1,
+    chart: 24,
+    dashboard: 24,
+  });
+  expect(dropped).toEqual({ database: 0, dataset: 0, chart: 76, dashboard: 76 });
   // Only links between kept nodes remain.
   expect(
     capped.links.every(l => kept.has(l.source) && kept.has(l.target)),
   ).toBe(true);
   expect(capped.links).toHaveLength(49);
+});
+
+test('a dataset with many charts keeps its few dashboards and their charts', () => {
+  // 188 charts on one dataset, of which only the last two are on dashboards.
+  const ids = Array.from({ length: 188 }, (_, i) => i + 1);
+  const big: LineageGraph = {
+    root: 'dataset:1',
+    nodes: [
+      { key: 'database:1', type: 'database', id: 1, label: 'warehouse' },
+      { key: 'dataset:1', type: 'dataset', id: 1, label: 'orders' },
+      ...ids.map(chartNode),
+      { key: 'dashboard:1', type: 'dashboard', id: 1, label: 'Sales' },
+      { key: 'dashboard:2', type: 'dashboard', id: 2, label: 'Ops' },
+    ],
+    links: [
+      { source: 'database:1', target: 'dataset:1' },
+      ...ids.map(id => ({ source: 'dataset:1', target: `chart:${id}` })),
+      { source: 'chart:187', target: 'dashboard:1' },
+      { source: 'chart:188', target: 'dashboard:2' },
+    ],
+  };
+
+  const { graph: capped, total, dropped } = capGraph(big, 150);
+
+  expect(total).toBe(192);
+  expect(capped.nodes).toHaveLength(150);
+  const kept = new Set(capped.nodes.map(n => n.key));
+  expect(kept.has('dashboard:1')).toBe(true);
+  expect(kept.has('dashboard:2')).toBe(true);
+  // The charts on a dashboard come before the ones on none.
+  expect(kept.has('chart:187')).toBe(true);
+  expect(kept.has('chart:188')).toBe(true);
+  expect(capped.links).toContainEqual({
+    source: 'chart:187',
+    target: 'dashboard:1',
+  });
+  expect(dropped).toEqual({ database: 0, dataset: 0, chart: 42, dashboard: 0 });
 });
 
 test('the tallest column sizes the chart', () => {

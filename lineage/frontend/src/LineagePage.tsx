@@ -66,7 +66,19 @@ function usePalette(): Palette {
   );
 }
 
-function Legend({ graph, palette }: { graph: LineageGraph; palette: Palette }) {
+/**
+ * How many of each type are drawn. A type the cap trimmed reads "drawn of
+ * all", so the legend never counts nodes that are not on the page.
+ */
+function Legend({
+  graph,
+  dropped,
+  palette,
+}: {
+  graph: LineageGraph;
+  dropped: Record<AssetType, number>;
+  palette: Palette;
+}) {
   const counts = countByType(graph);
   return (
     <Space size="large" wrap>
@@ -85,7 +97,10 @@ function Legend({ graph, palette }: { graph: LineageGraph; palette: Palette }) {
               }}
             />
             <Typography.Text>
-              {TYPE_PLURALS[type]()}: {counts[type]}
+              {TYPE_PLURALS[type]()}:{' '}
+              {dropped[type] > 0
+                ? t('%s of %s', counts[type], counts[type] + dropped[type])
+                : counts[type]}
             </Typography.Text>
           </Space>
         ))}
@@ -153,8 +168,8 @@ export default function LineagePage() {
     state.status === 'ready'
       ? state.graph.nodes.find(node => node.key === state.graph.root)
       : undefined;
-  // A large graph is trimmed to the nodes nearest the root; the legend and
-  // the note below still count the whole of it.
+  // A large graph is trimmed, column by column; the legend counts what is
+  // drawn, and the note below says what was left out.
   const capped = state.status === 'ready' ? capGraph(state.graph) : undefined;
 
   return (
@@ -169,7 +184,11 @@ export default function LineagePage() {
         )}
         {state.status === 'ready' && capped && (
           <>
-            <Legend graph={state.graph} palette={palette} />
+            <Legend
+              graph={capped.graph}
+              dropped={capped.dropped}
+              palette={palette}
+            />
             <Typography.Text type="secondary">
               {t(
                 'Click a node to see its lineage. Click the outlined node to open it.',
@@ -179,9 +198,16 @@ export default function LineagePage() {
               <components.Alert
                 type="info"
                 message={t(
-                  'Showing %s of %s nodes: the ones closest to the outlined node.',
+                  'Showing %s of %s nodes. Not drawn: %s.',
                   capped.graph.nodes.length,
                   capped.total,
+                  (Object.keys(capped.dropped) as AssetType[])
+                    .filter(type => capped.dropped[type] > 0)
+                    .map(
+                      type =>
+                        `${TYPE_PLURALS[type]()} (${capped.dropped[type]})`,
+                    )
+                    .join(', '),
                 )}
               />
             )}
