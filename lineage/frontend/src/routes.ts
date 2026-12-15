@@ -55,19 +55,23 @@ export const parseLineagePath = (
 };
 
 /**
- * The dashboard a dashboard page shows, from `/superset/dashboard/<id or
- * slug>/`. The dashboard namespace does not report it, so it is read from
- * the address.
+ * The dashboard a dashboard page shows, from `/dashboard/<id or slug>/`, or
+ * the older `/superset/dashboard/<id or slug>/`, which still redirects there.
+ * The dashboard namespace does not report it, so it is read from the address.
  *
- * A permalink, `/superset/dashboard/p/<key>/`, names a saved state rather
- * than the dashboard, and the extension API offers no way to resolve it, so
- * it answers `undefined` instead of passing `p` along as a slug.
+ * A permalink, `/dashboard/p/<key>/`, names a saved state rather than the
+ * dashboard, and the extension API offers no way to resolve it, so it
+ * answers `undefined` instead of passing `p` along as a slug. So does
+ * `/dashboard/list/`, which is the list of dashboards, not one of them.
  */
 export const dashboardFromPath = (pathname: string): string | undefined => {
-  const match = /^\/superset\/dashboard\/([^/]+)(?:\/([^/]+))?/.exec(pathname);
+  const match = /^(?:\/superset)?\/dashboard\/([^/]+)(?:\/([^/]+))?/.exec(
+    pathname,
+  );
   if (!match) return undefined;
   const [, idOrSlug, next] = match;
   if (idOrSlug === 'p' && next) return undefined;
+  if (idOrSlug === 'list') return undefined;
   return idOrSlug;
 };
 
