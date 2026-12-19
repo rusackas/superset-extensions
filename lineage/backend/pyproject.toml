@@ -1,0 +1,20 @@
+[project]
+name = "apache_superset-lineage"
+version = "0.1.0"
+license = "Apache-2.0"
+requires-python = ">=3.11"
+dependencies = ["apache-superset-core"]
+
+[project.optional-dependencies]
+test = ["pytest"]
+
+[tool.apache_superset_extensions.build]
+# Files to include in the extension build/bundle
+include = [
+    "src/apache_superset/lineage/**/*.py",
+]
+exclude = []
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
